@@ -370,6 +370,9 @@ public class MainActivity extends Activity {
         for (int i = 0; i < data.length(); i++) {
             JSONObject o = data.optJSONObject(i);
             if (o == null) continue;
+            // 跳过受限（gated）或不可播放的歌曲，这类歌曲接口会返回 403
+            if (o.optBoolean("is_stream_gated", false)) continue;
+            if (o.has("is_streamable") && !o.optBoolean("is_streamable", true)) continue;
             Track tr = new Track();
             tr.id = o.optString("id", "");
             tr.title = o.optString("title", "未知歌曲");
@@ -377,7 +380,11 @@ public class MainActivity extends Activity {
             tr.artist = user != null ? user.optString("name", "") : "";
             tr.genre = o.optString("genre", "");
             tr.durationSec = o.optInt("duration", 0);
-            tr.streamUrl = "https://api.audius.co/v1/tracks/" + tr.id + "/stream?app_name=" + APP_NAME;
+            // 优先用接口返回的直链，避免 MediaPlayer 处理重定向失败
+            JSONObject stream = o.optJSONObject("stream");
+            String direct = stream != null ? stream.optString("url", "") : "";
+            tr.streamUrl = !direct.isEmpty() ? direct
+                    : "https://api.audius.co/v1/tracks/" + tr.id + "/stream?app_name=" + APP_NAME;
             if (!tr.id.isEmpty()) out.add(tr);
         }
         return out;
@@ -582,7 +589,10 @@ public class MainActivity extends Activity {
         player.setOnErrorListener((mp, what, extra) -> {
             prepared = false;
             playButton.setText("▶ 播放");
-            Toast.makeText(this, "这首暂时播不了，换一首试试", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "这首播不了，自动换下一首", Toast.LENGTH_SHORT).show();
+            if (queue.size() > 1) {
+                handler.postDelayed(() -> playRelative(1), 800);
+            }
             return true;
         });
     }
