@@ -5,8 +5,6 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.media.AudioAttributes;
-import android.media.MediaPlayer;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -25,6 +23,12 @@ import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.exoplayer.ExoPlayer;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -78,7 +82,7 @@ public class MainActivity extends Activity {
     private SeekBar seekBar;
     private EditText searchInput;
 
-    private MediaPlayer player;
+    private ExoPlayer player;
     private int currentIndex = -1;
     private boolean prepared = false;
     private boolean seeking = false;
@@ -261,7 +265,7 @@ public class MainActivity extends Activity {
                 seeking = false;
                 if (prepared && player != null) {
                     try {
-                        int dur = player.getDuration();
+                        long dur = player.getDuration();
                         if (dur > 0) player.seekTo(dur * sb.getProgress() / 1000);
                     } catch (Exception ignored) {}
                 }
@@ -614,30 +618,35 @@ public class MainActivity extends Activity {
     }
 
     private void initPlayer() {
-        player = new MediaPlayer();
-        player.setAudioAttributes(new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build());
-        player.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
-        player.setOnPreparedListener(mp -> {
-            prepared = true;
-            mp.start();
-            playButton.setText("⏸ 暂停");
-        });
-        player.setOnCompletionListener(mp -> {
-            prepared = false;
-            playButton.setText("▶ 播放");
-            playRelative(1);
-        });
-        player.setOnErrorListener((mp, what, extra) -> {
-            prepared = false;
-            playButton.setText("▶ 播放");
-            Toast.makeText(this, "这首播不了，自动换下一首", Toast.LENGTH_SHORT).show();
-            if (queue.size() > 1) {
-                handler.postDelayed(() -> playRelative(1), 800);
+        player = new ExoPlayer.Builder(this).build();
+        player.setWakeMode(C.WAKE_MODE_NETWORK);
+        player.addListener(new Player.Listener() {
+            @Override
+            public void onPlaybackStateChanged(int state) {
+                if (state == Player.STATE_READY) {
+                    prepared = true;
+                    playButton.setText(player.isPlaying() ? "⏸ 暂停" : "▶ 播放");
+                } else if (state == Player.STATE_ENDED) {
+                    prepared = false;
+                    playButton.setText("▶ 播放");
+                    playRelative(1);
+                }
             }
-            return true;
+
+            @Override
+            public void onIsPlayingChanged(boolean isPlaying) {
+                if (prepared) playButton.setText(isPlaying ? "⏸ 暂停" : "▶ 播放");
+            }
+
+            @Override
+            public void onPlayerError(PlaybackException error) {
+                prepared = false;
+                playButton.setText("▶ 播放");
+                Toast.makeText(MainActivity.this, "这个播不了，自动换下一个", Toast.LENGTH_SHORT).show();
+                if (queue.size() > 1) {
+                    handler.postDelayed(() -> playRelative(1), 800);
+                }
+            }
         });
     }
 
@@ -699,9 +708,9 @@ public class MainActivity extends Activity {
     private void startStream(String url) {
         try {
             prepared = false;
-            player.reset();
-            player.setDataSource(url);
-            player.prepareAsync();
+            player.setMediaItem(MediaItem.fromUri(url));
+            player.prepare();
+            player.play();
         } catch (Exception e) {
             playButton.setText("▶ 播放");
             Toast.makeText(this, "播放失败：" + e.getMessage(), Toast.LENGTH_SHORT).show();
@@ -718,7 +727,7 @@ public class MainActivity extends Activity {
                 player.pause();
                 playButton.setText("▶ 播放");
             } else if (prepared) {
-                player.start();
+                player.play();
                 playButton.setText("⏸ 暂停");
             } else {
                 playIndex(currentIndex);
@@ -729,13 +738,13 @@ public class MainActivity extends Activity {
     private void updateProgress() {
         if (player == null || !prepared || seeking) return;
         try {
-            int pos = player.getCurrentPosition();
-            int dur = player.getDuration();
+            long pos = player.getCurrentPosition();
+            long dur = player.getDuration();
             if (dur > 0) {
                 seekBar.setProgress((int) (1000L * pos / dur));
-                timeText.setText(fmt(pos) + " / " + fmt(dur));
+                timeText.setText(fmt((int) pos) + " / " + fmt((int) dur));
             } else {
-                timeText.setText(fmt(pos) + " / 直播中");
+                timeText.setText(fmt((int) pos) + " / 直播中");
             }
         } catch (Exception ignored) {}
     }
