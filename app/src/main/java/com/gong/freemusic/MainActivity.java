@@ -72,6 +72,7 @@ public class MainActivity extends Activity {
     private TextView timeText;
     private Button playButton;
     private Button trendingBtn;
+    private Button chineseBtn;
     private Button radioBtn;
     private Button favBtn;
     private SeekBar seekBar;
@@ -96,7 +97,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         buildUi();
         initPlayer();
-        loadTrending();
+        loadChinese();
         handler.post(ticker);
     }
 
@@ -142,6 +143,8 @@ public class MainActivity extends Activity {
     }
 
     private void styleTabs() {
+        chineseBtn.setBackground(rounded("chinese".equals(mode) ? ACCENT : CARD, 20));
+        chineseBtn.setTextColor("chinese".equals(mode) ? Color.BLACK : TEXT);
         trendingBtn.setBackground(rounded("trending".equals(mode) ? ACCENT : CARD, 20));
         radioBtn.setBackground(rounded("radio".equals(mode) ? ACCENT : CARD, 20));
         favBtn.setBackground(rounded("fav".equals(mode) ? ACCENT : CARD, 20));
@@ -166,7 +169,7 @@ public class MainActivity extends Activity {
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
         searchRow.setGravity(Gravity.CENTER_VERTICAL);
         searchInput = new EditText(this);
-        searchInput.setHint("搜索歌曲或歌手（英文更准）");
+        searchInput.setHint("搜索歌曲或歌手，如：周杰伦");
         searchInput.setHintTextColor(MUTED);
         searchInput.setTextColor(TEXT);
         searchInput.setSingleLine(true);
@@ -194,15 +197,18 @@ public class MainActivity extends Activity {
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabs.setPadding(0, dp(12), 0, dp(8));
+        chineseBtn = pillButton("🇨🇳 华语");
         trendingBtn = pillButton("🔥 热门");
         radioBtn = pillButton("📻 电台");
         favBtn = pillButton("❤ 收藏");
-        tabs.addView(trendingBtn);
+        tabs.addView(chineseBtn);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tp.leftMargin = dp(8);
+        tabs.addView(trendingBtn, tp);
         tabs.addView(radioBtn, tp);
         tabs.addView(favBtn, tp);
         root.addView(tabs);
+        chineseBtn.setOnClickListener(v -> loadChinese());
         trendingBtn.setOnClickListener(v -> loadTrending());
         radioBtn.setOnClickListener(v -> loadRadio());
         favBtn.setOnClickListener(v -> loadFavorites());
@@ -350,7 +356,7 @@ public class MainActivity extends Activity {
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(20000);
-        conn.setRequestProperty("User-Agent", "KoreaFreeMusic/1.0 (Android)");
+        conn.setRequestProperty("User-Agent", "KoreaFreeMusic/1.2 (Android)");
         conn.setInstanceFollowRedirects(true);
         int code = conn.getResponseCode();
         if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
@@ -438,6 +444,44 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     setLoading(false, "搜索失败，请检查网络后重试");
                     Toast.makeText(this, "搜索失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        }).start();
+    }
+
+    private void loadChinese() {
+        mode = "chinese";
+        styleTabs();
+        setLoading(true, "正在加载华语音乐电台…");
+        new Thread(() -> {
+            try {
+                String json = fetch("https://de1.api.radio-browser.info/json/stations/search"
+                        + "?language=chinese&tag=music&order=clickcount&reverse=true&limit=40&hidebroken=true");
+                JSONArray arr = new JSONArray(json);
+                List<Track> out = new ArrayList<>();
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    String url = o.optString("url_resolved", "");
+                    String name = o.optString("name", "").trim();
+                    if (url.isEmpty() || name.isEmpty() || !seen.add(name)) continue;
+                    Track tr = new Track();
+                    tr.isRadio = true;
+                    tr.id = "cnradio-" + o.optString("stationuuid", name);
+                    tr.title = name;
+                    tr.artist = o.optString("country", "华语音乐电台");
+                    tr.genre = o.optString("tags", "");
+                    if (tr.genre.length() > 40) tr.genre = tr.genre.substring(0, 40);
+                    tr.streamUrl = url;
+                    out.add(tr);
+                }
+                runOnUiThread(() -> showTracks(out,
+                        "🇨🇳 华语音乐电台 · 共 " + out.size() + " 个台 · 点一个开始听"));
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    setLoading(false, "华语电台加载失败，请检查网络后重试");
+                    Toast.makeText(this, "加载失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
                 });
             }
         }).start();
