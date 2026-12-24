@@ -34,3 +34,23 @@ jobs:
 
       - name: Build debug APK
         run: gradle assembleDebug --stacktrace
+
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk KoreaFreeMusic.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KoreaFreeMusic
+          path: KoreaFreeMusic.apk
+
+      - name: Publish APK to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Korea Free Music v1.0.0
+          body: |
+            免费听歌安卓 App（Audius 免费独立音乐 + SomaFM 免费电台）。
+            下载 KoreaFreeMusic.apk 到安卓手机，允许安装未知应用后即可安装。
+          files: KoreaFreeMusic.apk
